@@ -88,15 +88,8 @@
                                     icon="sap-icon://excel-attachment"
                                     state="Success" />
                                 <HBox wrap="Wrap">
-                                    <Button
-                                        text="Una persona"
-                                        icon="sap-icon://person-placeholder"
-                                        press=".onOpenWeeklySingle"
-                                        class="sapUiTinyMarginEnd" />
-                                    <Button
-                                        text="Varias por Excel"
-                                        icon="sap-icon://excel-attachment"
-                                        press=".onOpenWeeklyUpload" />
+                                    <Button text="Una persona" icon="sap-icon://person-placeholder" press=".onOpenWeeklySingle" class="sapUiTinyMarginEnd" />
+                                    <Button text="Varias por Excel" icon="sap-icon://excel-attachment" press=".onOpenWeeklyUpload" />
                                 </HBox>
                             </VBox>
                         </FlexBox>
@@ -223,41 +216,38 @@
             <Dialog id="weeklySingleDialog" title="Carga semanal de una persona" contentWidth="52rem" stretchOnPhone="true" busy="{view>/weeklySingleBusy}" class="userDialog">
                 <content>
                     <VBox class="sapUiMediumMargin userDialogContent">
-                        <MessageStrip
-                            text="Captura la nómina y selecciona del catálogo los estatus que correspondan a cada día. Los días sin estatus pueden permanecer vacíos."
-                            type="Information"
-                            showIcon="true" />
-                        <f:SimpleForm editable="true" layout="ColumnLayout" columnsXL="2" columnsL="2" columnsM="2" class="sapUiSmallMarginTop">
+                        <MessageStrip text="Captura la nómina y selecciona del catálogo los estatus que correspondan a cada día. Los días sin estatus pueden permanecer vacíos." type="Information" showIcon="true" class="sapUiSmallMarginBottom" />
+                        <f:SimpleForm editable="true" layout="ColumnLayout" columnsXL="2" columnsL="2" columnsM="2">
                             <Label text="Número de personal" required="true" />
                             <Input value="{view>/weeklySingle/PersonalNumber}" placeholder="10000001" />
                             <Label text="Semana automática" />
                             <Input value="{view>/weeklySingle/Semana}" editable="false" />
                             <Label text="Lunes" />
-                            <Select selectedKey="{view>/weeklySingle/Lunes}" forceSelection="false" items="{attendance>/sapRelationLaboralCatalog}">
+                            <Select selectedKey="{view>/weeklySingle/Lunes}" forceSelection="false" width="100%" items="{attendance>/sapRelationLaboralCatalog}">
                                 <core:Item key="{attendance>RelationDescription}" text="{attendance>RelationDescription}" />
                             </Select>
                             <Label text="Martes" />
-                            <Select selectedKey="{view>/weeklySingle/Martes}" forceSelection="false" items="{attendance>/sapRelationLaboralCatalog}">
+                            <Select selectedKey="{view>/weeklySingle/Martes}" forceSelection="false" width="100%" items="{attendance>/sapRelationLaboralCatalog}">
                                 <core:Item key="{attendance>RelationDescription}" text="{attendance>RelationDescription}" />
                             </Select>
                             <Label text="Miércoles" />
-                            <Select selectedKey="{view>/weeklySingle/Miercoles}" forceSelection="false" items="{attendance>/sapRelationLaboralCatalog}">
+                            <Select selectedKey="{view>/weeklySingle/Miercoles}" forceSelection="false" width="100%" items="{attendance>/sapRelationLaboralCatalog}">
                                 <core:Item key="{attendance>RelationDescription}" text="{attendance>RelationDescription}" />
                             </Select>
                             <Label text="Jueves" />
-                            <Select selectedKey="{view>/weeklySingle/Jueves}" forceSelection="false" items="{attendance>/sapRelationLaboralCatalog}">
+                            <Select selectedKey="{view>/weeklySingle/Jueves}" forceSelection="false" width="100%" items="{attendance>/sapRelationLaboralCatalog}">
                                 <core:Item key="{attendance>RelationDescription}" text="{attendance>RelationDescription}" />
                             </Select>
                             <Label text="Viernes" />
-                            <Select selectedKey="{view>/weeklySingle/Viernes}" forceSelection="false" items="{attendance>/sapRelationLaboralCatalog}">
+                            <Select selectedKey="{view>/weeklySingle/Viernes}" forceSelection="false" width="100%" items="{attendance>/sapRelationLaboralCatalog}">
                                 <core:Item key="{attendance>RelationDescription}" text="{attendance>RelationDescription}" />
                             </Select>
                             <Label text="Sábado" />
-                            <Select selectedKey="{view>/weeklySingle/Sabado}" forceSelection="false" items="{attendance>/sapRelationLaboralCatalog}">
+                            <Select selectedKey="{view>/weeklySingle/Sabado}" forceSelection="false" width="100%" items="{attendance>/sapRelationLaboralCatalog}">
                                 <core:Item key="{attendance>RelationDescription}" text="{attendance>RelationDescription}" />
                             </Select>
                             <Label text="Domingo" />
-                            <Select selectedKey="{view>/weeklySingle/Domingo}" forceSelection="false" items="{attendance>/sapRelationLaboralCatalog}">
+                            <Select selectedKey="{view>/weeklySingle/Domingo}" forceSelection="false" width="100%" items="{attendance>/sapRelationLaboralCatalog}">
                                 <core:Item key="{attendance>RelationDescription}" text="{attendance>RelationDescription}" />
                             </Select>
                         </f:SimpleForm>

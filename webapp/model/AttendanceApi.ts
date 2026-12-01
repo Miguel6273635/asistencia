@@ -18,6 +18,7 @@ export type AttendanceEntitySet =
     | "ScheduleSummarySet"
     | "ScheduleTypeDistributionSet"
     | "EmployeeSet"
+    | "WeeklyInformationSet"
     | "RelationLaboralSet"
     | "EmployeeSummarySet"
     | "PerformanceTrendSet"
@@ -36,6 +37,7 @@ export type FilterField =
     | "ScheduleCode"
     | "ScheduleType"
     | "Status"
+    | "Evento"
     | "PersonalNumber"
     | "Email"
     | "SearchText"
@@ -93,6 +95,7 @@ export interface EmployeeUploadItem {
     EmployeeSubgroup: string;
     FirstName: string;
     LastName: string;
+    SecondLastName?: string;
     BirthDate?: string;
     Language?: string;
     BirthCountry?: string;
@@ -116,9 +119,31 @@ export interface EmployeeUploadPayload {
     ToEmployeesUpload: EmployeeUploadItem[];
 }
 
-export interface WeeklyLoadItem {
+interface WeeklyLoadPayload {
     PersonalNumber: string;
     Semana: string;
+    ToWeekUpload: Array<{
+        PersonalNumber: string;
+        Semana: string;
+        Lunes: string;
+        Martes: string;
+        Miercoles: string;
+        Jueves: string;
+        Viernes: string;
+        Sabado: string;
+        Domingo: string;
+        StatusRequest: string;
+        Message: string;
+    }>;
+}
+
+export interface WeeklyStatusPayload {
+    Evento: "CREATE" | "UPDATE";
+    PersonalNumber: string;
+    Semana: string;
+    Ejercicio: string;
+    Fecha_carga: string;
+    Fecha_modificacion: string;
     Lunes: string;
     Martes: string;
     Miercoles: string;
@@ -128,12 +153,6 @@ export interface WeeklyLoadItem {
     Domingo: string;
     StatusRequest: string;
     Message: string;
-}
-
-export interface WeeklyLoadPayload {
-    PersonalNumber: string;
-    Semana: string;
-    ToWeekUpload: WeeklyLoadItem[];
 }
 
 export interface ProcessingJustificationPayload {
@@ -214,36 +233,43 @@ function trimSlashes(value: string): string {
 }
 
 const ATTENDANCE_SERVICE_PATH = "sap/opu/odata/sap/ZHMC_ATTENDANCE_MONITORING_SRV/";
+const WEEKLY_SERVICE_PATH = "api/odata/ZHMC_ATTENDANCE_MONITORING_SRV/";
+
+// sap.app.id de esta app con "/" en lugar de "."
+const APP_MODULE_PATH = "com/mitsu/monitorasistencia";
 
 /**
- * Resuelve la URL del servicio con el mismo prefijo desde el que se sirve la
- * aplicación HTML5.
- *
- * En BAS la aplicación se abre desde /index.html o /test/flp.html y el proxy
- * escucha directamente en /sap. En el runtime HTML5 de BTP la aplicación se
- * publica bajo un segmento propio, por ejemplo:
- *
- * /<app-id>.mitsumonitorasistencia-0.4.0/index.html
- *
- * En ese caso la petición debe conservar ese segmento antes de /sap para que
- * el runtime encuentre el xs-app.json de esta aplicación y aplique la ruta a
- * la destination configurada.
+ * Resuelve la URL del servicio a partir de la carpeta desde donde UI5 cargó
+ * la app (NO window.location). Así funciona igual en Work Zone (/cp.portal/...),
+ * HTML5 Apps standalone y BAS local:
+ *  - Work Zone: /<guid>.mitsumonitorasistencia.commitsumonitorasistencia-<ver>/
+ *  - BAS local: /
+ * La petición conserva el prefijo de la app para que el runtime aplique su
+ * xs-app.json y la destination configurada.
  */
-function resolveDefaultServiceRoot(): string {
+function resolveServiceRoot(path = ATTENDANCE_SERVICE_PATH): string {
     if (typeof window === "undefined") {
-        return `/${ATTENDANCE_SERVICE_PATH}`;
+        return `/${path}`;
     }
 
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const ui5 = (globalThis as any).sap?.ui?.require;
+    if (ui5 && typeof ui5.toUrl === "function") {
+        try {
+            const appRoot = new URL(`${ui5.toUrl(APP_MODULE_PATH)}/`, document.baseURI).pathname;
+            return `${appRoot}${path}`;
+        } catch {
+            // Se usa el respaldo basado en pathname.
+        }
+    }
+
+    // Respaldo para ejecución local fuera de UI5.
     const pathname = window.location.pathname || "/";
     const directory = pathname.slice(0, pathname.lastIndexOf("/") + 1) || "/";
-    const isLocalRoot = directory === "/";
-    const isLocalPreview = directory === "/test/" || directory.endsWith("/test/");
-
-    if (isLocalRoot || isLocalPreview) {
-        return `/${ATTENDANCE_SERVICE_PATH}`;
+    if (directory === "/" || directory === "/test/" || directory.endsWith("/test/")) {
+        return `/${path}`;
     }
-
-    return `${directory}${ATTENDANCE_SERVICE_PATH}`;
+    return `${directory}${path}`;
 }
 
 function normalizeServiceRoot(serviceRoot: string): string {
@@ -288,10 +314,38 @@ function filtersForOverview(query: OverviewQuery): ODataFilter[] {
 export default class AttendanceApi {
     private readonly serviceRoot: string;
     private csrfToken = "";
+    private weeklyProxyApi?: AttendanceApi;
 
-    public constructor(serviceRoot = resolveDefaultServiceRoot()) {
+    public constructor(serviceRoot = resolveServiceRoot()) {
         this.serviceRoot = normalizeServiceRoot(serviceRoot);
         console.info("[Monitor][ODATA][SERVICE-ROOT]", this.serviceRoot);
+    }
+
+    public static forWeeklyStatus(): AttendanceApi {
+        return new AttendanceApi(resolveServiceRoot(WEEKLY_SERVICE_PATH));
+    }
+
+    public async getWeeklyStatus(entitySet: AttendanceEntitySet, event: "ACTUAL" | "SIGUIENTE"): Promise<ODataRow[]> {
+        const options: QueryOptions = { filters: [{ field: "Evento", value: event }] };
+        if (this.weeklyProxyApi) {
+            return this.weeklyProxyApi.getCollection(entitySet, options);
+        }
+
+        try {
+            return await this.getCollection(entitySet, options);
+        } catch (error) {
+            const proxyRoot = resolveServiceRoot();
+            if (this.serviceRoot === proxyRoot ||
+                !(error instanceof SyntaxError || (error instanceof AttendanceApiError && error.status === 404))) {
+                throw error;
+            }
+
+            // Una vista previa sin el alias /api/odata puede usar la ruta SAP del resto del monitor.
+            const proxyApi = new AttendanceApi(proxyRoot);
+            const rows = await proxyApi.getCollection(entitySet, options);
+            this.weeklyProxyApi = proxyApi;
+            return rows;
+        }
     }
 
     public async getCollection<T extends ODataRow = ODataRow>(
@@ -428,19 +482,12 @@ export default class AttendanceApi {
         console.table([payload]);
         console.groupEnd();
 
-        // Break temporal solicitado para inspeccionar el POST antes de enviarlo.
-        // Con DevTools abierto, continuar con F8 para ejecutar la petición.
-        debugger;
-
         return this.postEntity("ProcessingDelaysSet", payload, "FOURTH-LATE-DECISION")
             .then((response) => {
                 console.group("[Monitor][4TH-LATE][POST][RESPONSE]");
                 console.info("Respuesta SAP", response);
                 console.info("Respuesta JSON", JSON.stringify(response, null, 2));
                 console.groupEnd();
-
-                // Segunda pausa para inspeccionar la respuesta exitosa de SAP.
-                debugger;
 
                 const status = String(response.StatusRequest ?? "").trim().toUpperCase();
                 if (status && status !== "OK") {
@@ -458,9 +505,6 @@ export default class AttendanceApi {
                 console.error("HTTP status", error.status);
                 console.error("Response body", error.responseBody);
                 console.groupEnd();
-
-                // Tercera pausa para inspeccionar el body que SAP devolvió con error.
-                debugger;
                 throw error;
             });
     }
@@ -469,25 +513,43 @@ export default class AttendanceApi {
         return this.postEntity("AttendanceRecordSet", payload, "ATTENDANCE-RECORD");
     }
 
+    public async saveWeeklyStatus(entitySet: AttendanceEntitySet, payload: WeeklyStatusPayload): Promise<ODataRow> {
+        const api = this.weeklyProxyApi ?? this;
+        const result = await api.postEntity(entitySet, payload, "WEEKLY-STATUS");
+        const status = String(result.StatusRequest ?? "").trim().toUpperCase();
+        if (["E", "A", "X", "ERROR", "FAILED", "FAILURE", "REJECTED"].includes(status)) {
+            throw new Error(String(result.Message || "SAP rechazó el registro semanal."));
+        }
+        return result;
+    }
+
     private async postEntity(
         entitySet: AttendanceEntitySet,
-        payload: AttendanceRecordPayload | ProcessingJustificationPayload | ProcessingDelayPayload,
+        payload: AttendanceRecordPayload | ProcessingJustificationPayload | ProcessingDelayPayload | WeeklyStatusPayload,
         logName: string
     ): Promise<ODataRow> {
         const url = `${this.serviceRoot}${entitySet}`;
-        console.groupCollapsed(`[Monitor][ODATA][POST][${logName}]`);
-        console.info("URL", url);
-        console.info("Payload", payload);
-        console.groupEnd();
+        const weeklyLog = logName === "WEEKLY-STATUS" ? `[Monitor][${entitySet}][POST]` : "";
+        if (!weeklyLog) {
+            console.groupCollapsed(`[Monitor][ODATA][POST][${logName}]`);
+            console.info("URL", url);
+            console.info("Payload", payload);
+            console.groupEnd();
+        }
+        const csrfToken = await this.getCsrfToken();
+        const requestJson = JSON.stringify(payload);
+        if (weeklyLog) {
+            console.info(`${weeklyLog} JSON enviado\n${url}\n${requestJson}`);
+        }
         const response = await fetch(url, {
             method: "POST",
             credentials: "same-origin",
             headers: {
                 Accept: "application/json",
                 "Content-Type": "application/json",
-                "X-CSRF-Token": await this.getCsrfToken()
+                "X-CSRF-Token": csrfToken
             },
-            body: JSON.stringify(payload)
+            body: requestJson
         });
 
         if (!response.ok) {
@@ -498,9 +560,13 @@ export default class AttendanceApi {
             return {};
         }
         const body = await response.json() as { d?: ODataRow };
-        console.groupCollapsed(`[Monitor][ODATA][RAW-RESPONSE][${logName}]`);
-        console.info(body);
-        console.groupEnd();
+        if (weeklyLog) {
+            console.info(`${weeklyLog} Respuesta HTTP ${response.status}`, body);
+        } else {
+            console.groupCollapsed(`[Monitor][ODATA][RAW-RESPONSE][${logName}]`);
+            console.info(body);
+            console.groupEnd();
+        }
         return body.d ?? {};
     }
 

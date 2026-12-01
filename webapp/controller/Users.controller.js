@@ -31,48 +31,27 @@ sap.ui.define([
         return candidate;
     }
 
-    function requestWeekCode(date) {
-        // SAP espera AAAASS usando la semana ISO: inicia en lunes y la
-        // primera semana del año es la que contiene el primer jueves.
-        var requestDate = date instanceof Date ? date : new Date();
-        var isoDate = new Date(Date.UTC(
-            requestDate.getFullYear(),
-            requestDate.getMonth(),
-            requestDate.getDate()
-        ));
-        var day = isoDate.getUTCDay() || 7;
-
-        isoDate.setUTCDate(isoDate.getUTCDate() + 4 - day);
-        var weekYear = isoDate.getUTCFullYear();
-        var firstDayOfWeekYear = new Date(Date.UTC(weekYear, 0, 1));
-        var week = Math.ceil(
-            (((isoDate - firstDayOfWeekYear) / 86400000) + 1) / 7
-        );
-
-        return String(weekYear) + String(week).padStart(2, "0");
-    }
     var ITEM_FIELDS = [
         "PersonnelNumber", "HireDate", "Position", "PersonnelArea", "EmployeeGroup",
         "EmployeeSubgroup", "FirstName", "LastName", "BirthDate", "Language",
         "BirthCountry", "Gender", "PersonnelSubarea", "AttendanceChannel", "Zone",
         "City", "Region", "Municipality", "Country", "ResidenceType", "Schedule", "Email"
     ];
+    var CREATE_ITEM_FIELDS = ITEM_FIELDS.flatMap(function (field) {
+        return field === "LastName" ? [field, "SecondLastName"] : [field];
+    });
     var UPDATE_ITEM_FIELDS = [
         "PersonnelNumber", "Position", "PersonnelSubarea", "Zone",
         "Schedule"
     ];
-    var WEEKLY_DAY_FIELDS = [
-        "Lunes", "Martes", "Miercoles", "Jueves", "Viernes", "Sabado",
-        "Domingo"
-    ];
-    var WEEKLY_ITEM_FIELDS = ["PersonalNumber", "Semana"].concat(
-        WEEKLY_DAY_FIELDS
-    );
+    var WEEKLY_LOAD_ENTITY_SET = "WeeklyLoadHeadSet";
+    var WEEKLY_DAY_FIELDS = ["Lunes", "Martes", "Miercoles", "Jueves", "Viernes", "Sabado", "Domingo"];
+    var WEEKLY_ITEM_FIELDS = ["PersonalNumber", "Semana"].concat(WEEKLY_DAY_FIELDS);
     var UPLOAD_CONFIGURATION = {
         CREATE: {
             title: "Creación masiva de usuarios",
-            description: "El Excel debe contener los 22 campos del layout para crear cada usuario con su información completa.",
-            fieldsText: "22 campos obligatorios del layout de usuarios",
+            description: "Usa la plantilla de alta. Captura el segundo apellido cuando corresponda.",
+            fieldsText: CREATE_ITEM_FIELDS.length + " columnas, incluido Segundo apellido",
             placeholder: "Selecciona el Excel completo de nuevos usuarios",
             sendText: "Crear usuarios",
             entitySet: "EmployeeUploadRequestSet"
@@ -91,7 +70,7 @@ sap.ui.define([
             fieldsText: "PersonalNumber · Semana · Lunes · Martes · Miércoles · Jueves · Viernes · Sábado · Domingo",
             placeholder: "Selecciona el Excel con la nómina y los valores diarios",
             sendText: "Enviar carga semanal",
-            entitySet: "WeeklyLoadHeadSet"
+            entitySet: WEEKLY_LOAD_ENTITY_SET
         }
     };
     var FIELD_LABELS = {
@@ -104,6 +83,7 @@ sap.ui.define([
         EmployeeSubgroup: "Área de personal",
         FirstName: "Nombre",
         LastName: "Apellido",
+        SecondLastName: "Segundo apellido",
         BirthDate: "Fecha de nacimiento",
         Language: "Idioma",
         BirthCountry: "País de nacimiento",
@@ -117,18 +97,11 @@ sap.ui.define([
         Country: "País domicilio",
         ResidenceType: "Tipo de vivienda",
         Schedule: "Horario",
-        Email: "Correo electrónico",
-        Semana: "Semana",
-        Lunes: "Lunes",
-        Martes: "Martes",
-        Miercoles: "Miércoles",
-        Jueves: "Jueves",
-        Viernes: "Viernes",
-        Sabado: "Sábado",
-        Domingo: "Domingo"
+        Email: "Correo electrónico"
     };
     var HEADER_MAP = {
         "personalnumber": "PersonnelNumber",
+        "personnelnumber": "PersonnelNumber",
         "numero de personal": "PersonnelNumber",
         "numero de nomina": "PersonnelNumber",
         "nomina": "PersonnelNumber",
@@ -140,6 +113,9 @@ sap.ui.define([
         "area de personal": "EmployeeSubgroup",
         "nombre": "FirstName",
         "apellido": "LastName",
+        "segundo apellido": "SecondLastName",
+        "apellido materno": "SecondLastName",
+        "secondlastname": "SecondLastName",
         "fecha de nacimiento": "BirthDate",
         "idioma": "Language",
         "pais de nacimiento": "BirthCountry",
@@ -177,27 +153,39 @@ sap.ui.define([
         return String(value).padStart(length, "0");
     }
 
+    function currentWeeklyLoadCode() {
+        var today = new Date();
+        var thursday = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()));
+        thursday.setUTCDate(thursday.getUTCDate() + 4 - (thursday.getUTCDay() || 7));
+        var year = thursday.getUTCFullYear();
+        var week = Math.ceil(((thursday.getTime() - Date.UTC(year, 0, 1)) / 86400000 + 1) / 7);
+        return String(year) + pad(week, 2);
+    }
+
     return BaseController.extend("com.mitsu.monitorasistencia.controller.Users", {
         formatter: formatter,
 
         onInit: function () {
+            this._initializeUsersModel();
+            this.getModel("view").setProperty("/weeklySingleBusy", false);
+            this.getRouter().getRoute("users").attachPatternMatched(this._onRouteMatched, this);
+        },
+
+        _initializeUsersModel: function (api) {
             this.setModel(new JSONModel({
                 allEmployees: [], employees: [], search: "", status: "all", scheduleId: "",
                 uploadEntitySet: "EmployeeUploadRequestSet", uploadOperation: "CREATE",
                 uploadProcessingMode: "", uploadBusy: false, uploadFileName: "",
                 uploadRows: [], uploadRowCount: 0, uploadJson: "", editBusy: false,
-                weeklySingleBusy: false,
                 uploadDialogTitle: UPLOAD_CONFIGURATION.CREATE.title,
                 uploadDescription: UPLOAD_CONFIGURATION.CREATE.description,
                 uploadFieldsText: UPLOAD_CONFIGURATION.CREATE.fieldsText,
                 uploadPlaceholder: UPLOAD_CONFIGURATION.CREATE.placeholder,
                 uploadSendText: UPLOAD_CONFIGURATION.CREATE.sendText,
                 editEmployee: this._emptyEmployee(),
-                weeklySingle: this._emptyWeeklyRecord(),
                 stats: { total: 0, active: 0, inactive: 0, centers: 0 }
             }), "view");
-            this._attendanceApi = new AttendanceApi();
-            this.getRouter().getRoute("users").attachPatternMatched(this._onRouteMatched, this);
+            this._attendanceApi = api || new AttendanceApi();
         },
 
         _onRouteMatched: function () {
@@ -269,20 +257,10 @@ sap.ui.define([
         },
 
         _emptyEmployee: function () {
-            return ITEM_FIELDS.concat(["Semana"]).concat(WEEKLY_DAY_FIELDS).reduce(function (result, field) {
+            return ITEM_FIELDS.reduce(function (result, field) {
                 result[field] = "";
                 return result;
             }, {});
-        },
-
-        _emptyWeeklyRecord: function () {
-            var record = WEEKLY_ITEM_FIELDS.reduce(function (result, field) {
-                result[field] = "";
-                return result;
-            }, {});
-
-            record.Semana = requestWeekCode(new Date());
-            return record;
         },
 
         _fieldsForOperation: function (operation) {
@@ -292,7 +270,7 @@ sap.ui.define([
             if (operation === "WEEKLY") {
                 return WEEKLY_ITEM_FIELDS;
             }
-            return ITEM_FIELDS;
+            return CREATE_ITEM_FIELDS;
         },
 
         _requiredFieldsForOperation: function (operation) {
@@ -356,6 +334,9 @@ sap.ui.define([
         },
 
         _formatDate: function (value) {
+            var text = cleanText(value);
+            if (/^\d{8}$/.test(text)) { return text; }
+
             var date;
             if (value instanceof Date && !isNaN(value.getTime())) {
                 date = value;
@@ -363,14 +344,26 @@ sap.ui.define([
                 var parsed = XLSX.SSF.parse_date_code(value);
                 if (parsed) { date = new Date(parsed.y, parsed.m - 1, parsed.d); }
             } else {
-                var text = cleanText(value);
-                if (/^\d{8}$/.test(text)) { return text; }
                 var match = text.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})$/);
                 if (match) { return match[3] + pad(match[2], 2) + pad(match[1], 2); }
                 match = text.match(/^(\d{4})[.\/-](\d{1,2})[.\/-](\d{1,2})$/);
                 if (match) { return match[1] + pad(match[2], 2) + pad(match[3], 2); }
             }
             return date ? date.getFullYear() + pad(date.getMonth() + 1, 2) + pad(date.getDate(), 2) : "";
+        },
+
+        _uploadHeaderField: function (header, operation) {
+            var field = HEADER_MAP[header] || "";
+            return operation === "WEEKLY" && field === "PersonnelNumber" ? "PersonalNumber" : field;
+        },
+
+        _uploadCellValue: function (field, value) {
+            return field === "HireDate" || field === "BirthDate" ? this._formatDate(value) : cleanText(value);
+        },
+
+        _requiredUploadHeaders: function (operation) {
+            return operation === "WEEKLY" ? ["PersonalNumber"].concat(WEEKLY_DAY_FIELDS) :
+                this._requiredFieldsForOperation(operation);
         },
 
         _readWorkbook: function (arrayBuffer, file, operation) {
@@ -390,16 +383,9 @@ sap.ui.define([
                 throw new Error("No se encontró la columna 'Número de personal' o 'Nómina'.");
             }
             var mappedHeaders = matrix[headerIndex].map(normalizeHeader).map(function (header) {
-                var mappedField = HEADER_MAP[header] || "";
-
-                if (operation === "WEEKLY" && mappedField === "PersonnelNumber") {
-                    return "PersonalNumber";
-                }
-                return mappedField;
-            });
-            var expectedFields = this._fieldsForOperation(operation).filter(function (field) {
-                return operation !== "WEEKLY" || field !== "Semana";
-            });
+                return this._uploadHeaderField(header, operation);
+            }, this);
+            var expectedFields = this._requiredUploadHeaders(operation);
             var missingHeaders = expectedFields.filter(function (field) {
                 return mappedHeaders.indexOf(field) < 0;
             });
@@ -415,10 +401,10 @@ sap.ui.define([
             var rows = matrix.slice(headerIndex + 1).filter(function (row) {
                 return Array.isArray(row) && row.some(function (cell) { return cleanText(cell); });
             }).map(function (row, rowIndex) {
-                var item = this._emptyEmployee();
+                var item = {};
                 mappedHeaders.forEach(function (field, columnIndex) {
                     if (field) {
-                        item[field] = field === "HireDate" || field === "BirthDate" ? this._formatDate(row[columnIndex]) : cleanText(row[columnIndex]);
+                        item[field] = this._uploadCellValue(field, row[columnIndex]);
                     }
                 }, this);
                 item.__excelRow = headerIndex + rowIndex + 2;
@@ -428,9 +414,9 @@ sap.ui.define([
             return rows;
         },
 
-        _openUploadDialog: function (operation) {
+        _openUploadDialog: function (operation, configuration) {
             var model = this.getModel("view");
-            var configuration = UPLOAD_CONFIGURATION[operation] ||
+            configuration = configuration || UPLOAD_CONFIGURATION[operation] ||
                 UPLOAD_CONFIGURATION.CREATE;
 
             model.setProperty("/uploadOperation", operation);
@@ -465,30 +451,10 @@ sap.ui.define([
         },
 
         onOpenWeeklySingle: function () {
-            var model = this.getModel("view");
-            model.setProperty("/weeklySingle", this._emptyWeeklyRecord());
-            model.setProperty("/uploadEntitySet", "WeeklyLoadHeadSet");
+            var draft = { PersonalNumber: "", Semana: currentWeeklyLoadCode() };
+            WEEKLY_DAY_FIELDS.forEach(function (field) { draft[field] = ""; });
+            this.getModel("view").setProperty("/weeklySingle", draft);
             this.byId("weeklySingleDialog").open();
-        },
-
-        onSubmitWeeklySingle: function () {
-            var model = this.getModel("view");
-            var row = Object.assign({}, model.getProperty("/weeklySingle"));
-            var payload;
-            try {
-                payload = this._validateUploadPayload(
-                    this._buildPayload([row], "WEEKLY")
-                );
-            } catch (error) {
-                MessageBox.error("No se puede enviar la carga semanal. " + error.message);
-                return;
-            }
-            this._sendPayload(
-                payload,
-                false,
-                "weeklySingleDialog",
-                "/weeklySingleBusy"
-            );
         },
 
         onCloseWeeklySingle: function () {
@@ -497,12 +463,31 @@ sap.ui.define([
             }
         },
 
+        onSubmitWeeklySingle: function () {
+            var model = this.getModel("view");
+            if (model.getProperty("/weeklySingleBusy")) { return; }
+
+            var record = model.getProperty("/weeklySingle");
+            var payload;
+            try {
+                payload = this._buildWeeklyLoad([record], record.Semana);
+            } catch (error) {
+                MessageBox.error(error.message);
+                return;
+            }
+            return this._sendWeeklyLoad(payload, WEEKLY_LOAD_ENTITY_SET, "weeklySingleDialog", "/weeklySingleBusy");
+        },
+
         onExcelSelected: function (event) {
             var file = event.getParameter("files") && event.getParameter("files")[0];
             if (!file) { return; }
             Diagnostics.upload("FILE-SELECTED", { name: file.name, type: file.type, size: file.size, lastModified: file.lastModified });
             var model = this.getModel("view");
             model.setProperty("/uploadBusy", true);
+            model.setProperty("/uploadFileName", "");
+            model.setProperty("/uploadRows", []);
+            model.setProperty("/uploadRowCount", 0);
+            model.setProperty("/uploadJson", "");
             this._ensureXlsx().then(function () {
                 var reader = new FileReader();
                 reader.onload = function (loadEvent) {
@@ -514,11 +499,13 @@ sap.ui.define([
                             operation
                         );
                         var payload = this._buildPayload(rows, operation);
-                        this._validateUploadPayload(payload);
+                        if (operation !== "WEEKLY") {
+                            this._validateUploadPayload(payload);
+                        }
                         model.setProperty("/uploadFileName", file.name);
                         model.setProperty("/uploadRows", rows);
                         model.setProperty("/uploadRowCount", rows.length);
-                        model.setProperty("/uploadJson", JSON.stringify(payload, null, 2));
+                        model.setProperty("/uploadJson", this._formatUploadPreview(payload, operation));
                         MessageToast.show(rows.length + " empleado(s) listos para enviar");
                     } catch (error) {
                         Diagnostics.error("EMPLOYEE-UPLOAD", error, { file: file.name });
@@ -544,15 +531,41 @@ sap.ui.define([
             var model = this.getModel("view");
             var rows = model.getProperty("/uploadRows") || [];
             if (rows.length) {
-                var payload = this._buildPayload(rows, model.getProperty("/uploadOperation"));
-                model.setProperty("/uploadJson", JSON.stringify(payload, null, 2));
+                var operation = model.getProperty("/uploadOperation");
+                var payload = this._buildPayload(rows, operation);
+                model.setProperty("/uploadJson", this._formatUploadPreview(payload, operation));
                 Diagnostics.upload("OPERATION-CHANGED", payload);
             }
         },
 
+        _formatUploadPreview: function (payload) {
+            return JSON.stringify(payload, null, 2);
+        },
+
+        _buildWeeklyLoad: function (rows, week) {
+            if (!rows.length) { throw new Error("Agrega al menos un registro semanal."); }
+
+            var requests = new Map();
+            rows.forEach(function (row) {
+                var number = cleanText(row.PersonalNumber);
+                if (!number) {
+                    throw new Error((row.__excelRow ? "Fila " + row.__excelRow + ": " : "") + "captura el número de personal.");
+                }
+                if (!requests.has(number)) {
+                    requests.set(number, { PersonalNumber: number, Semana: week, ToWeekUpload: [] });
+                }
+                var item = { PersonalNumber: number, Semana: week };
+                WEEKLY_DAY_FIELDS.forEach(function (field) { item[field] = cleanText(row[field]); });
+                item.StatusRequest = "";
+                item.Message = "";
+                requests.get(number).ToWeekUpload.push(item);
+            });
+            return Array.from(requests.values());
+        },
+
         _buildPayload: function (rows, operation) {
             if (operation === "WEEKLY") {
-                return this._buildWeeklyPayloads(rows);
+                return this._buildWeeklyLoad(rows, currentWeeklyLoadCode());
             }
             var requestId = this._requestId();
             var fields = this._fieldsForOperation(operation);
@@ -573,60 +586,7 @@ sap.ui.define([
             return payload;
         },
 
-        _buildWeeklyPayloads: function (rows) {
-            var semana = requestWeekCode(new Date());
-            var rowsByUser = {};
-            var userOrder = [];
-
-            rows.forEach(function (row) {
-                var personalNumber = cleanText(row.PersonalNumber);
-
-                if (!Object.prototype.hasOwnProperty.call(rowsByUser, personalNumber)) {
-                    rowsByUser[personalNumber] = [];
-                    userOrder.push(personalNumber);
-                }
-                rowsByUser[personalNumber].push(row);
-            });
-
-            var payloads = userOrder.map(function (personalNumber) {
-                return {
-                    PersonalNumber: personalNumber,
-                    Semana: semana,
-                    ToWeekUpload: rowsByUser[personalNumber].map(function (row) {
-                        var item = {
-                            PersonalNumber: cleanText(row.PersonalNumber),
-                            Semana: semana
-                        };
-                        WEEKLY_DAY_FIELDS.forEach(function (field) {
-                            item[field] = cleanText(row[field]);
-                        });
-                        item.StatusRequest = "";
-                        item.Message = "";
-                        return item;
-                    })
-                };
-            });
-            Diagnostics.upload("WEEKLY-PAYLOADS-BUILT", {
-                semana: semana,
-                headers: payloads.length,
-                payloads: payloads
-            });
-            return payloads;
-        },
-
         _validateUploadPayload: function (payload) {
-            if (Array.isArray(payload)) {
-                if (!payload.length) {
-                    throw new Error("El Excel no contiene usuarios para la carga semanal.");
-                }
-                payload.forEach(function (weeklyPayload) {
-                    this._validateWeeklyPayload(weeklyPayload);
-                }, this);
-                return payload;
-            }
-            if (Array.isArray(payload && payload.ToWeekUpload)) {
-                return this._validateWeeklyPayload(payload);
-            }
             var operation = cleanText(payload && payload.Operation) || "CREATE";
             var requiredFields = this._requiredFieldsForOperation(operation);
 
@@ -667,92 +627,69 @@ sap.ui.define([
             return payload;
         },
 
-        _validateWeeklyPayload: function (payload) {
-            if (!cleanText(payload.PersonalNumber)) {
-                throw new Error("Falta PersonalNumber en la cabecera semanal.");
-            }
-            if (!/^\d{6}$/.test(cleanText(payload.Semana))) {
-                throw new Error("Semana debe usar el formato AAAASS, por ejemplo 202647.");
-            }
-            if (!Array.isArray(payload.ToWeekUpload) || !payload.ToWeekUpload.length) {
-                throw new Error("El Excel no contiene posiciones para la carga semanal.");
-            }
-            payload.ToWeekUpload.forEach(function (item, index) {
-                if (!cleanText(item.PersonalNumber)) {
-                    throw new Error("Fila " + (index + 2) + ": falta Número de personal.");
-                }
-                if (cleanText(item.PersonalNumber) !== cleanText(payload.PersonalNumber)) {
-                    throw new Error("La posición semanal no pertenece a la nómina de su cabecera.");
-                }
-                if (cleanText(item.Semana) !== cleanText(payload.Semana)) {
-                    throw new Error("Fila " + (index + 2) + ": la semana calculada no coincide con la cabecera.");
-                }
-            });
-            Diagnostics.upload("WEEKLY-VALIDATED", {
-                personalNumber: payload.PersonalNumber,
-                semana: payload.Semana,
-                count: payload.ToWeekUpload.length
-            });
-            return payload;
-        },
-
         onSubmitEmployeeUpload: function () {
             var model = this.getModel("view");
+            if (model.getProperty("/uploadBusy")) { return; }
             var payload;
-            var operation = model.getProperty("/uploadOperation");
             try {
-                payload = operation === "WEEKLY"
-                    ? this._buildPayload(model.getProperty("/uploadRows") || [], operation)
-                    : JSON.parse(model.getProperty("/uploadJson") || "{}");
-                payload = this._validateUploadPayload(payload);
-                model.setProperty("/uploadJson", JSON.stringify(payload, null, 2));
+                var preview = model.getProperty("/uploadJson");
+                if (model.getProperty("/uploadOperation") === "WEEKLY") {
+                    var requests = JSON.parse(preview || "[]");
+                    if (!requests.length) { return; }
+                    var entitySet = cleanText(model.getProperty("/uploadEntitySet")) || WEEKLY_LOAD_ENTITY_SET;
+                    return this._sendWeeklyLoad(requests, entitySet, "employeeUploadDialog", "/uploadBusy");
+                }
+                payload = this._validateUploadPayload(JSON.parse(preview || "{}"));
             }
             catch (error) { MessageBox.error("No se puede enviar la carga. " + error.message); return; }
             this._sendPayload(payload, false);
         },
 
-        _sendPayload: function (payload, editing, dialogId, busyPath) {
+        _sendWeeklyLoad: async function (requests, entitySet, dialogId, busyPath) {
+            var model = this.getModel("view");
+            var sentHeaders = 0;
+            var sentItems = 0;
+            model.setProperty(busyPath, true);
+            try {
+                for (var request of requests) {
+                    await this._attendanceApi.uploadEmployees(request, entitySet);
+                    sentHeaders += 1;
+                    sentItems += request.ToWeekUpload.length;
+                }
+                this.byId(dialogId).close();
+                MessageBox.success(sentHeaders + " cabecera(s) y " + sentItems + " posición(es) enviadas a SAP.");
+            } catch (error) {
+                if (dialogId === "employeeUploadDialog" && sentHeaders) {
+                    var pending = requests.slice(sentHeaders);
+                    var pendingNumbers = new Set(pending.map(function (request) { return request.PersonalNumber; }));
+                    var pendingRows = model.getProperty("/uploadRows").filter(function (row) {
+                        return pendingNumbers.has(cleanText(row.PersonalNumber));
+                    });
+                    model.setProperty("/uploadJson", this._formatUploadPreview(pending));
+                    model.setProperty("/uploadRows", pendingRows);
+                    model.setProperty("/uploadRowCount", pendingRows.length);
+                }
+                MessageBox.error("Se enviaron " + sentHeaders + " de " + requests.length + " cabeceras semanales.", {
+                    details: error.message
+                });
+            } finally {
+                model.setProperty(busyPath, false);
+            }
+        },
+
+        _sendPayload: function (payload, editing) {
             var model = this.getModel("view");
             var entitySet = cleanText(model.getProperty("/uploadEntitySet")) || "EmployeeUploadRequestSet";
-            var activeBusyPath = busyPath || (editing ? "/editBusy" : "/uploadBusy");
-            var activeDialogId = dialogId || (editing ? "employeeEditDialog" : "employeeUploadDialog");
-            var weeklyPayloads = Array.isArray(payload) ? payload : [];
-            var requests;
+            var activeBusyPath = editing ? "/editBusy" : "/uploadBusy";
+            var activeDialogId = editing ? "employeeEditDialog" : "employeeUploadDialog";
             model.setProperty(activeBusyPath, true);
             Diagnostics.upload("POST", { entitySet: entitySet, payload: payload });
 
-            if (weeklyPayloads.length) {
-                requests = weeklyPayloads.map(function (weeklyPayload) {
-                    return this._attendanceApi.uploadEmployees(
-                        weeklyPayload,
-                        entitySet
-                    ).catch(function (error) {
-                        error.personalNumber = weeklyPayload.PersonalNumber;
-                        throw error;
-                    });
-                }, this);
-            } else {
-                requests = [this._attendanceApi.uploadEmployees(payload, entitySet)];
-            }
-
-            Promise.all(requests).then(function (responses) {
-                Diagnostics.upload("RESPONSE", responses);
+            return this._attendanceApi.uploadEmployees(payload, entitySet).then(function (response) {
+                Diagnostics.upload("RESPONSE", response);
                 this.byId(activeDialogId).close();
-                var total = weeklyPayloads.length
-                    ? weeklyPayloads.reduce(function (result, weeklyPayload) {
-                        return result + weeklyPayload.ToWeekUpload.length;
-                    }, 0)
-                    : payload.ToEmployeesUpload.length;
-                var successText = weeklyPayloads.length
-                    ? weeklyPayloads.length + " cabecera(s) y " + total +
-                        " posición(es) enviadas a SAP."
-                    : total + " registro(s) enviados a SAP.";
-                MessageBox.success(successText, {
-                    details: JSON.stringify(
-                        responses.length === 1 ? responses[0] : responses,
-                        null,
-                        2
-                    )
+                MessageBox.success(payload.ToEmployeesUpload.length + " registro(s) enviados a SAP.", {
+                    details: JSON.stringify(response, null, 2)
                 });
             }.bind(this)).catch(function (error) {
                 Diagnostics.error("EMPLOYEE-UPLOAD", error, { entitySet: entitySet, payload: payload, responseBody: error.responseBody });
@@ -826,6 +763,9 @@ sap.ui.define([
         },
 
         _exampleRowForOperation: function (operation) {
+            if (operation === "WEEKLY") {
+                return ["99000007", currentWeeklyLoadCode(), "Home Office", "Vacaciones", "", "Viaje de negocios", "", "", ""];
+            }
             var example = {
                 PersonnelNumber: "01111199",
                 HireDate: "20261115",
@@ -835,6 +775,7 @@ sap.ui.define([
                 EmployeeSubgroup: "CONFIANZA",
                 FirstName: "USUARIO",
                 LastName: "EJEMPLO",
+                SecondLastName: "PRUEBA",
                 BirthDate: "19900101",
                 Language: "ES",
                 BirthCountry: "MX",
@@ -848,20 +789,17 @@ sap.ui.define([
                 Country: "MX",
                 ResidenceType: "PROPIA",
                 Schedule: "Z01",
-                Email: "USUARIO.EJEMPLO@MELCO.COM.MX",
-                Semana: "",
-                Lunes: "Home Office",
-                Martes: "Vacaciones",
-                Miercoles: "Sancionado",
-                Jueves: "Viaje de negocios",
-                Viernes: "Viaje de negocios",
-                Sabado: "Incapacidad",
-                Domingo: "Cumpleaños"
+                Email: "USUARIO.EJEMPLO@MELCO.COM.MX"
             };
 
             return this._fieldsForOperation(operation).map(function (field) {
                 return example[field] || "";
             });
+        },
+
+        _uploadColumnLabel: function (field) {
+            var weeklyLabels = { PersonalNumber: "PersonalNumber", Miercoles: "Miércoles", Sabado: "Sábado" };
+            return weeklyLabels[field] || FIELD_LABELS[field] || field;
         },
 
         _downloadOperationWorkbook: function (operation, includeExample) {
@@ -870,11 +808,8 @@ sap.ui.define([
                 : "CREATE";
             var fields = this._fieldsForOperation(normalizedOperation);
             var matrix = [fields.map(function (field) {
-                if (normalizedOperation === "WEEKLY" && field === "PersonalNumber") {
-                    return "PersonalNumber";
-                }
-                return FIELD_LABELS[field] || field;
-            })];
+                return this._uploadColumnLabel(field);
+            }, this)];
             var fileNames = {
                 CREATE: "Plantilla_Creacion_Usuarios.xlsx",
                 UPDATE: "Plantilla_Modificacion_Usuarios.xlsx",

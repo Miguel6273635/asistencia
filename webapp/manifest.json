@@ -4,7 +4,7 @@
     "id": "com.mitsu.monitorasistencia",
     "type": "application",
     "applicationVersion": {
-      "version": "0.4.2"
+      "version": "0.4.3"
     },
     "title": "Monitor de Asistencia",
     "description": "Control y monitoreo de asistencia, turnos y horarios",
@@ -128,6 +128,11 @@
           "target": "users"
         },
         {
+          "pattern": "weekly-status",
+          "name": "weeklyStatus",
+          "target": "weeklyStatus"
+        },
+        {
           "pattern": "user-performance/{employeeId}",
           "name": "userPerformance",
           "target": "userPerformance"
@@ -197,6 +202,10 @@
         "users": {
           "viewId": "users",
           "viewName": "Users"
+        },
+        "weeklyStatus": {
+          "viewId": "weeklyStatus",
+          "viewName": "WeeklyStatus"
         },
         "userPerformance": {
           "viewId": "userPerformance",
