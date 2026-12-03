@@ -1,0 +1,154 @@
+<mvc:View
+    controllerName="com.mitsu.monitorasistencia.controller.WeeklyStatus"
+    xmlns:mvc="sap.ui.core.mvc"
+    xmlns="sap.m"
+    xmlns:core="sap.ui.core"
+    xmlns:u="sap.ui.unified"
+    xmlns:f="sap.ui.layout.form">
+    <Page showHeader="false" class="monitorPage">
+        <content>
+            <VBox class="pageContainer compactPage weeklyStatusPage">
+                <Breadcrumbs currentLocationText="Estatus semanal" class="sapUiTinyMarginBottom">
+                    <Link text="Inicio" press=".onNavOverview" />
+                    <Link text="Usuarios" press=".onNavUsers" />
+                </Breadcrumbs>
+                <Title text="Estatus semanal de colaboradores" level="H1" class="pageTitle" />
+                <Text text="Consulta y modifica los estatus de cada día de la semana" class="pageSubtitle" />
+
+                <Panel class="dashboardPanel weeklyStatusPanel sapUiSmallMarginTop" busy="{view>/weeklyBusy}">
+                    <headerToolbar>
+                        <OverflowToolbar>
+                            <Title text="Estatus por persona" level="H3" />
+                            <ToolbarSpacer />
+                            <SearchField width="16rem" placeholder="Nómina, nombre o estatus" liveChange=".onWeeklySearch" class="modernSearchField" />
+                            <SegmentedButton selectedKey="{view>/weeklyEvent}" selectionChange=".onWeeklyPeriodChange" tooltip="Seleccionar semana">
+                                <items>
+                                    <SegmentedButtonItem key="ACTUAL" text="Semana actual" />
+                                    <SegmentedButtonItem key="SIGUIENTE" text="Semana siguiente" />
+                                </items>
+                            </SegmentedButton>
+                            <Button text="Una persona" icon="sap-icon://person-placeholder" type="Emphasized" press=".onOpenWeeklySingle" />
+                            <Button text="Varias por Excel" icon="sap-icon://excel-attachment" press=".onOpenWeeklyUpload" />
+                            <Button icon="sap-icon://refresh" tooltip="Actualizar tabla" press=".onRefreshWeeklyStatus" />
+                        </OverflowToolbar>
+                    </headerToolbar>
+                    <content>
+                        <MessageStrip
+                            text="{view>/weeklyLoadError}"
+                            type="Error"
+                            showIcon="true"
+                            visible="{= !!${view>/weeklyLoadError} }"
+                            class="sapUiTinyMargin" />
+                        <MessageStrip
+                            text="Selecciona Editar en la fila del colaborador. La pantalla solicitará confirmación antes de guardar."
+                            type="Warning"
+                            showIcon="true"
+                            class="sapUiTinyMargin" />
+                        <HBox alignItems="Center" justifyContent="Center" class="usersHorizontalNavigator sapUiTinyMarginBegin sapUiTinyMarginEnd sapUiTinyMarginBottom">
+                            <Button icon="sap-icon://navigation-left-arrow" type="Transparent" tooltip="Ver columnas anteriores" press=".onScrollWeeklyLeft" />
+                            <Text text="Usa las flechas para recorrer los estatus de toda la semana" class="sapUiTinyMarginBegin sapUiTinyMarginEnd" />
+                            <Button icon="sap-icon://navigation-right-arrow" type="Transparent" tooltip="Ver columnas siguientes" press=".onScrollWeeklyRight" />
+                        </HBox>
+                        <ScrollContainer id="weeklyStatusTableScroll" vertical="true" horizontal="true" focusable="true" class="tableScrollContainer weeklyStatusTableScroll">
+                            <Table items="{view>/weeklyRows}" class="scrollTable weeklyStatusTable" fixedLayout="false" noDataText="{view>/weeklyEmptyText}">
+                                <columns>
+                                    <Column width="9rem"><Text text="Nómina" /></Column>
+                                    <Column width="13rem"><Text text="Colaborador" /></Column>
+                                    <Column width="8rem"><Text text="Semana" /></Column>
+                                    <Column width="6rem"><Text text="Ejercicio" /></Column>
+                                    <Column width="11rem"><Text text="Lunes" /></Column>
+                                    <Column width="11rem"><Text text="Martes" /></Column>
+                                    <Column width="11rem"><Text text="Miércoles" /></Column>
+                                    <Column width="11rem"><Text text="Jueves" /></Column>
+                                    <Column width="11rem"><Text text="Viernes" /></Column>
+                                    <Column width="11rem"><Text text="Sábado" /></Column>
+                                    <Column width="11rem"><Text text="Domingo" /></Column>
+                                    <Column width="9rem"><Text text="Fecha de carga" /></Column>
+                                    <Column width="10rem"><Text text="Fecha de modificación" /></Column>
+                                    <Column width="9rem"><Text text="Respuesta SAP" /></Column>
+                                    <Column width="13rem"><Text text="Mensaje" /></Column>
+                                    <Column width="7rem" hAlign="Center"><Text text="Acciones" /></Column>
+                                </columns>
+                                <items>
+                                    <ColumnListItem>
+                                        <cells>
+                                            <ObjectIdentifier title="{view>PersonalNumber}" />
+                                            <Text text="{view>FullName}" />
+                                            <ObjectStatus text="{view>Semana}" state="Information" />
+                                            <Text text="{view>Ejercicio}" />
+                                            <Text text="{view>Lunes}" /><Text text="{view>Martes}" /><Text text="{view>Miercoles}" />
+                                            <Text text="{view>Jueves}" /><Text text="{view>Viernes}" /><Text text="{view>Sabado}" /><Text text="{view>Domingo}" />
+                                            <Text text="{path:'view>Fecha_carga', formatter:'.formatWeeklyDate'}" />
+                                            <Text text="{path:'view>Fecha_modificacion', formatter:'.formatWeeklyDate'}" />
+                                            <Text text="{view>StatusRequest}" />
+                                            <Text text="{view>Message}" />
+                                            <Button icon="sap-icon://edit" text="Editar" type="Transparent" tooltip="Modificar estatus semanales" press=".onOpenWeeklyEdit" />
+                                        </cells>
+                                    </ColumnListItem>
+                                </items>
+                            </Table>
+                        </ScrollContainer>
+                    </content>
+                </Panel>
+            </VBox>
+        </content>
+
+        <dependents>
+            <Dialog id="weeklyStatusEditDialog" title="{view>/weeklyDialogTitle}" contentWidth="58rem" stretchOnPhone="true" busy="{view>/weeklyEditBusy}" class="userDialog weeklyStatusEditDialog">
+                <content>
+                    <VBox class="sapUiMediumMargin userDialogContent">
+                        <MessageStrip text="Verifica la nómina, el periodo y los estatus diarios antes de confirmar." type="Warning" showIcon="true" />
+                        <f:SimpleForm editable="true" layout="ColumnLayout" columnsXL="2" columnsL="2" columnsM="2" class="sapUiSmallMarginTop">
+                            <Label text="Número de personal" required="true" />
+                            <Input value="{view>/editWeekly/PersonalNumber}" editable="{view>/weeklyIsCreate}" placeholder="10000001" />
+                            <Label text="Semana" required="true" />
+                            <Input value="{view>/editWeekly/Semana}" editable="{view>/weeklyIsCreate}" placeholder="SEMANA 48" maxLength="9" />
+                            <Label text="Ejercicio (AAAA)" required="true" />
+                            <Input value="{view>/editWeekly/Ejercicio}" editable="{view>/weeklyIsCreate}" maxLength="4" />
+                            <Label text="Lunes" />
+                            <ComboBox value="{view>/editWeekly/Lunes}" items="{attendance>/sapRelationLaboralCatalog}" placeholder="Sin estatus"><core:Item key="{attendance>RelationDescription}" text="{attendance>RelationDescription}" /></ComboBox>
+                            <Label text="Martes" />
+                            <ComboBox value="{view>/editWeekly/Martes}" items="{attendance>/sapRelationLaboralCatalog}" placeholder="Sin estatus"><core:Item key="{attendance>RelationDescription}" text="{attendance>RelationDescription}" /></ComboBox>
+                            <Label text="Miércoles" />
+                            <ComboBox value="{view>/editWeekly/Miercoles}" items="{attendance>/sapRelationLaboralCatalog}" placeholder="Sin estatus"><core:Item key="{attendance>RelationDescription}" text="{attendance>RelationDescription}" /></ComboBox>
+                            <Label text="Jueves" />
+                            <ComboBox value="{view>/editWeekly/Jueves}" items="{attendance>/sapRelationLaboralCatalog}" placeholder="Sin estatus"><core:Item key="{attendance>RelationDescription}" text="{attendance>RelationDescription}" /></ComboBox>
+                            <Label text="Viernes" />
+                            <ComboBox value="{view>/editWeekly/Viernes}" items="{attendance>/sapRelationLaboralCatalog}" placeholder="Sin estatus"><core:Item key="{attendance>RelationDescription}" text="{attendance>RelationDescription}" /></ComboBox>
+                            <Label text="Sábado" />
+                            <ComboBox value="{view>/editWeekly/Sabado}" items="{attendance>/sapRelationLaboralCatalog}" placeholder="Sin estatus"><core:Item key="{attendance>RelationDescription}" text="{attendance>RelationDescription}" /></ComboBox>
+                            <Label text="Domingo" />
+                            <ComboBox value="{view>/editWeekly/Domingo}" items="{attendance>/sapRelationLaboralCatalog}" placeholder="Sin estatus"><core:Item key="{attendance>RelationDescription}" text="{attendance>RelationDescription}" /></ComboBox>
+                        </f:SimpleForm>
+                    </VBox>
+                </content>
+                <beginButton><Button text="Guardar cambios" icon="sap-icon://save" type="Emphasized" press=".onSubmitWeeklyStatus" /></beginButton>
+                <endButton><Button text="Cancelar" press=".onCloseWeeklyStatusEdit" /></endButton>
+            </Dialog>
+
+            <Dialog id="employeeUploadDialog" title="{view>/uploadDialogTitle}" contentWidth="64rem" contentHeight="43rem" stretchOnPhone="true" busy="{view>/uploadBusy}" class="userDialog">
+                <content>
+                    <VBox class="sapUiMediumMargin userDialogContent">
+                        <MessageStrip text="{view>/uploadDescription}" type="Information" showIcon="true" />
+                        <HBox wrap="Wrap" class="sapUiSmallMarginTop employeeTemplateActions">
+                            <Button text="Descargar plantilla" icon="sap-icon://document" press=".onDownloadUploadTemplate" class="sapUiTinyMarginEnd" />
+                            <Button text="Descargar ejemplo" icon="sap-icon://excel-attachment" press=".onDownloadUploadExample" />
+                        </HBox>
+                        <HBox wrap="Wrap" class="employeeUploadOptions sapUiSmallMarginTop">
+                            <VBox class="sapUiSmallMarginEnd"><Label text="Operación" /><ObjectStatus text="Carga semanal de usuarios" icon="sap-icon://process" state="Information" /></VBox>
+                            <VBox class="sapUiSmallMarginEnd"><Label text="Campos esperados" /><Text text="{view>/uploadFieldsText}" wrapping="true" class="userUploadFieldsText" /></VBox>
+                            <VBox><Label text="Destino" /><Input width="18rem" value="{view>/uploadEntitySet}" editable="false" /></VBox>
+                        </HBox>
+                        <Label text="Archivo Excel (.xlsx o .xls)" required="true" class="sapUiSmallMarginTop" />
+                        <u:FileUploader id="employeeExcelUploader" width="100%" fileType="xlsx,xls" sameFilenameAllowed="true" change=".onExcelSelected" placeholder="{view>/uploadPlaceholder}" buttonText="Examinar" />
+                        <ObjectStatus text="{= ${view>/uploadRowCount} + ' registro(s) preparados · ' + (${view>/uploadFileName} || 'sin archivo')}" state="{= ${view>/uploadRowCount} > 0 ? 'Success' : 'Information'}" class="sapUiSmallMarginTop" />
+                        <Label text="Vista previa de los registros" class="sapUiSmallMarginTop" />
+                        <TextArea value="{view>/uploadJson}" editable="false" width="100%" height="21rem" growing="false" />
+                    </VBox>
+                </content>
+                <beginButton><Button text="{view>/uploadSendText}" icon="sap-icon://upload" type="Emphasized" enabled="{= ${view>/uploadRowCount} > 0}" press=".onSubmitEmployeeUpload" /></beginButton>
+                <endButton><Button text="Cancelar" press=".onCloseUploadDialog" /></endButton>
+            </Dialog>
+        </dependents>
+    </Page>
+</mvc:View>

@@ -9,16 +9,37 @@ sap.ui.define([
             var bRunningInLaunchpad = typeof sap !== "undefined" && sap.ushell && sap.ushell.Container;
 
             this.setModel(new JSONModel({
-                sideExpanded: true,
-                showAppHeader: !bRunningInLaunchpad
+                sideExpanded: false,
+                showAppHeader: !bRunningInLaunchpad,
+                showGlobalClock: true,
+                clockWeekday: "",
+                clockDate: "",
+                clockTime: "--:--",
+                clockSeconds: "--",
+                clockZone: "América/Mexico_City"
             }), "ui");
 
             this.getRouter().attachRouteMatched(this._onRouteMatched, this);
+            this._updateClock();
+            this._iClockTimer = setInterval(this._updateClock.bind(this), 1000);
+        },
+
+        onExit: function () {
+            if (this._iClockTimer) {
+                clearInterval(this._iClockTimer);
+                this._iClockTimer = null;
+            }
+
+            this.getRouter().detachRouteMatched(this._onRouteMatched, this);
         },
 
         onToggleSideNavigation: function () {
             var oUiModel = this.getModel("ui");
-            oUiModel.setProperty("/sideExpanded", !oUiModel.getProperty("/sideExpanded"));
+            var bExpanded = !oUiModel.getProperty("/sideExpanded");
+
+            oUiModel.setProperty("/sideExpanded", bExpanded);
+            this.byId("toolPage").setSideExpanded(bExpanded);
+            this.byId("sideNavigation").setExpanded(bExpanded);
         },
 
         onNavigationItemSelect: function (oEvent) {
@@ -29,15 +50,19 @@ sap.ui.define([
                 records: ["records", { employeeId: "all" }],
                 map: ["map", {}],
                 users: ["users", {}],
-                centers: ["centers", { zoneId: "all" }],
-                settings: ["settings", {}]
+                weeklyStatus: ["weeklyStatus", {}],
+                // centers: ["centers", { zoneId: "all" }],
+                // settings: ["settings", {}]
+                centers: ["centers", { zoneId: "all" }]
             };
 
             if (sKey === "toggleMenu") {
                 this.onToggleSideNavigation();
                 setTimeout(function () {
-                    this.byId("navigationList").setSelectedKey(this._sSelectedKey === "settings" ? "" : this._sSelectedKey);
-                    this.byId("fixedNavigationList").setSelectedKey(this._sSelectedKey === "settings" ? "settings" : "");
+                    // this.byId("navigationList").setSelectedKey(this._sSelectedKey === "settings" ? "" : this._sSelectedKey);
+                    // this.byId("fixedNavigationList").setSelectedKey(this._sSelectedKey === "settings" ? "settings" : "");
+                    //se comento port el error de selectedItem checar por que esta erse error
+                     this.byId("navigationList").setSelectedKey(this._sSelectedKey);
                 }.bind(this), 0);
                 return;
             }
@@ -49,6 +74,10 @@ sap.ui.define([
 
         _onRouteMatched: function (oEvent) {
             var sRouteName = oEvent.getParameter("name");
+            var bIsJustificationDetail = sRouteName === "lateJustifications" ||
+                 sRouteName === "earlyExitJustifications" ||
+                sRouteName === "fourthLateJustifications" ||
+                sRouteName === "noAttendance";
             var mSelectedKeys = {
                 overview: "overview",
                 shifts: "shifts",
@@ -58,15 +87,71 @@ sap.ui.define([
                 mapUser: "map",
                 users: "users",
                 userPerformance: "users",
-                centers: "centers",
-                center: "centers",
-                settings: "settings"
+                weeklyStatus: "weeklyStatus",
+                // centers: "centers",
+                // settings: "settings"
+                centers: "centers"
             };
 
             var sSelectedKey = mSelectedKeys[sRouteName] || "overview";
             this._sSelectedKey = sSelectedKey;
-            this.byId("navigationList").setSelectedKey(sSelectedKey === "settings" ? "" : sSelectedKey);
-            this.byId("fixedNavigationList").setSelectedKey(sSelectedKey === "settings" ? "settings" : "");
+            this.getModel("ui").setProperty("/showGlobalClock", !bIsJustificationDetail);
+            //se comento por el error de selectedItem
+            // this.byId("navigationList").setSelectedKey(sSelectedKey === "settings" ? "" : sSelectedKey);
+            // this.byId("fixedNavigationList").setSelectedKey(sSelectedKey === "settings" ? "settings" : "");
+              setTimeout(function () {
+                var oNavigationList = this.byId("navigationList");
+                if (oNavigationList && oNavigationList.getSelectedKey() !== sSelectedKey) {
+                    oNavigationList.setSelectedKey(sSelectedKey);
+                }
+            }.bind(this), 0);
+        },
+
+        _updateClock: function () {
+            var oUiModel = this.getModel("ui");
+            var oNow = new Date();
+            var sTimeZone = "America/Mexico_City";
+            var sWeekday;
+            var sDate;
+            var aTimeParts;
+            var mTimeParts = {};
+
+            if (!oUiModel) {
+                return;
+            }
+
+            sWeekday = new Intl.DateTimeFormat("es-MX", {
+                weekday: "long",
+                timeZone: sTimeZone
+            }).format(oNow);
+
+            sDate = new Intl.DateTimeFormat("es-MX", {
+                day: "2-digit",
+                month: "long",
+                year: "numeric",
+                timeZone: sTimeZone
+            }).format(oNow);
+
+            aTimeParts = new Intl.DateTimeFormat("es-MX", {
+                hour: "2-digit",
+                minute: "2-digit",
+                second: "2-digit",
+                hour12: false,
+                timeZone: sTimeZone
+            }).formatToParts(oNow);
+
+            aTimeParts.forEach(function (oPart) {
+                mTimeParts[oPart.type] = oPart.value;
+            });
+
+            oUiModel.setProperty("/clockWeekday", this._capitalize(sWeekday));
+            oUiModel.setProperty("/clockDate", sDate);
+            oUiModel.setProperty("/clockTime", (mTimeParts.hour || "00") + ":" + (mTimeParts.minute || "00"));
+            oUiModel.setProperty("/clockSeconds", mTimeParts.second || "00");
+        },
+
+        _capitalize: function (sValue) {
+            return sValue ? sValue.charAt(0).toUpperCase() + sValue.slice(1) : "";
         }
     });
 });
