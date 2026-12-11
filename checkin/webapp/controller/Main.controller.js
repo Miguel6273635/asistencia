@@ -883,9 +883,9 @@ sap.ui.define([
       } else if (!hasEntry && current.getTime() >= shift.end.getTime()) {
         message = "Tu horario de labores terminó. Ya no puedes registrar una entrada para esta jornada.";
         messageType = "Error";
-      } else if (!hasEntry && isLateNow && !delaysLoaded) {
-        message = "No fue posible validar el total mensual de retardos. Actualiza los datos antes de registrar.";
-        messageType = "Error";
+      // } else if (!hasEntry && isLateNow && !delaysLoaded) {
+      //   message = "No fue posible validar el total mensual de retardos. Actualiza los datos antes de registrar.";
+      //   messageType = "Error";
       } else if (forceLateTest && isLateNow && nextAction === "CHECK_IN") {
         message = "MODO DE PRUEBA: la entrada tardía está forzada temporalmente.";
         messageType = "Warning";
@@ -905,10 +905,11 @@ sap.ui.define([
       } else if (isLateNow && nextAction === "CHECK_IN") {
         message = "La tolerancia terminó 10 minutos después del inicio. Esta entrada se considera retardo.";
         messageType = "Warning";
-      } else if (hasEntry && hasMealEvents && !mealSchedule.valid) {
-        message = mealSchedule.reason + " Puedes continuar con Entrada y Salida, pero P15 y P25 permanecerán deshabilitados.";
-        messageType = "Warning";
-      } else if (hasEntry && hasMealEvents && currentSeconds < mealSchedule.startSeconds) {
+      //Cambio Mike 07/12/2026
+      // } else if (hasEntry && hasMealEvents && !mealSchedule.valid) {
+      //   message = mealSchedule.reason + " Puedes continuar con Entrada y Salida, pero P15 y P25 permanecerán deshabilitados.";
+      //   messageType = "Warning";
+      // } else if (hasEntry && hasMealEvents && currentSeconds < mealSchedule.startSeconds) {
         message = "La comida se habilitará de " + mealSchedule.description + ". Por ahora puedes registrar la salida.";
         messageType = "Information";
       } else if (hasEntry && hasMealEvents && currentSeconds > mealSchedule.endSeconds && (!hasMealStart || !hasMealEnd)) {

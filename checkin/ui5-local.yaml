@@ -21,7 +21,7 @@ server:
         ignoreCertErrors: false
         backend:
           - path: /sap
-           #destination: onPremECC_PRO
+           #destination: onPremECC_QAS
             destination: onPremECC_QAS
         ui5:
           path:

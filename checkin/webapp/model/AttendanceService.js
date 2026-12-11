@@ -12,7 +12,7 @@ sap.ui.define([
 
   var LOCATION_CAPTURE_TIMEOUT_MS = 25000;
   var LOCATION_MAX_AGE_MS = 15000;
-  var LOCATION_MAX_ACCURACY_METERS = 250;
+  //var LOCATION_MAX_ACCURACY_METERS = 250;
 
   function resolveServiceRoot(serviceRoot) {
     var configuredRoot = String(serviceRoot || "").trim();
@@ -95,7 +95,7 @@ sap.ui.define([
       var watchId = null;
       var timeoutId = null;
       var completed = false;
-      var bestLocation = null;
+      //var bestLocation = null;
       var lastError = null;
 
       function cleanup() {
@@ -121,24 +121,34 @@ sap.ui.define([
         if (completed) { return; }
         completed = true;
         cleanup();
-        Diagnostics.info("LOCATION", "Ubicación actual y precisa obtenida para el marcaje", location);
+        //Diagnostics.info("LOCATION", "Ubicación actual y precisa obtenida para el marcaje", location);
+         Diagnostics.info("LOCATION", "Ubicación actual obtenida para el marcaje", location);
         resolve(location);
       }
 
       function mapPosition(position) {
-        var latitude = Number(position && position.coords && position.coords.latitude);
-        var longitude = Number(position && position.coords && position.coords.longitude);
-        var accuracy = Number(position && position.coords && position.coords.accuracy);
-        var timestamp = Number(position && position.timestamp) || Date.now();
+        // var latitude = Number(position && position.coords && position.coords.latitude);
+        // var longitude = Number(position && position.coords && position.coords.longitude);
+        // var accuracy = Number(position && position.coords && position.coords.accuracy);
+        // var timestamp = Number(position && position.timestamp) || Date.now();
+         var coords = position && position.coords;
+        if (!coords) { return null; }
 
-        if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+        var latitude = coords.latitude;
+        var longitude = coords.longitude;
+        var accuracy = coords.accuracy;
+        var timestamp = Number(position.timestamp) || Date.now();
+        //if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+          if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
+            !Number.isFinite(longitude) || Math.abs(longitude) > 180) {
           return null;
         }
 
         return {
           latitude: latitude.toFixed(8),
           longitude: longitude.toFixed(8),
-          accuracy: Number.isFinite(accuracy) ? Math.round(accuracy) : Number.MAX_SAFE_INTEGER,
+          //accuracy: Number.isFinite(accuracy) ? Math.round(accuracy) : Number.MAX_SAFE_INTEGER,
+              accuracy: Number.isFinite(accuracy) ? Math.round(accuracy) : null,
           capturedAt: new Date(timestamp).toISOString(),
           ageMs: Math.max(0, Date.now() - timestamp),
           geoStatus: ""
@@ -159,13 +169,14 @@ sap.ui.define([
           return;
         }
 
-        if (!bestLocation || location.accuracy < bestLocation.accuracy) {
-          bestLocation = location;
-        }
+        // if (!bestLocation || location.accuracy < bestLocation.accuracy) {
+        //   bestLocation = location;
+        // }
 
-        if (location.accuracy <= LOCATION_MAX_ACCURACY_METERS) {
+        // if (location.accuracy <= LOCATION_MAX_ACCURACY_METERS) {
+         // finishWithLocation(location);
           finishWithLocation(location);
-        }
+        //}
       }
 
       function onPositionError(error) {
@@ -181,14 +192,14 @@ sap.ui.define([
       }
 
       timeoutId = window.setTimeout(function () {
-        if (bestLocation) {
-          finishWithError(
-            "La ubicación actual tiene una precisión aproximada de " + bestLocation.accuracy +
-              " m. Para evitar enviar una ubicación incorrecta no se registró el marcaje. Activa la ubicación precisa o el GPS del dispositivo e intenta nuevamente.",
-            bestLocation
-          );
-          return;
-        }
+        // if (bestLocation) {
+        //   finishWithError(
+        //     "La ubicación actual tiene una precisión aproximada de " + bestLocation.accuracy +
+        //       " m. Para evitar enviar una ubicación incorrecta no se registró el marcaje. Activa la ubicación precisa o el GPS del dispositivo e intenta nuevamente.",
+        //     bestLocation
+        //   );
+        //   return;
+        // }
         finishWithError(geolocationError(lastError), lastError || {});
       }, LOCATION_CAPTURE_TIMEOUT_MS);
 
@@ -408,7 +419,7 @@ sap.ui.define([
     console.log("Body:", parsedBody);
     console.groupEnd();
   }
-
+ 
   function normalizeDate(value) {
     var text = String(value || "").trim();
     var ticks = text.match(/^\/Date\((\d+)/);
@@ -475,13 +486,32 @@ sap.ui.define([
     return false;
   }
 
-  function nonNegativeInteger(value, field) {
-    var text = String(value === undefined || value === null ? "" : value).trim();
-    var number = Number(text);
-    if (!/^\d{1,6}$/.test(text) || !Number.isSafeInteger(number) || number < 0) {
-      throw new Error("ProcessingDelaysSet devolvió " + field + " inválido.");
+  function monthlyTotal(rows, field, requestId) {
+    var totals = new Set();
+    rows.forEach(function (row) {
+      var value = row[field];
+      var text = value == null ? "" : String(value).trim();
+      if (!text) { return; }
+
+      if (!/^\d{1,6}$/.test(text)) {
+        // Error anterior: el dato inválido se omite cuando SAP responde HTTP 200.
+        // throw new Error("ProcessingDelaysSet devolvió " + field + " inválido.");
+        Diagnostics.warn("DELAYS", "SAP devolvió un total inválido; se omitirá", {
+          field: field
+        }, requestId);
+        return;
+      }
+      totals.add(Number(text));
+    });
+
+    if (totals.size > 1) {
+      Diagnostics.warn("DELAYS", "SAP devolvió totales distintos para el mismo mes; se usará 0", {
+        field: field,
+        matchingRows: rows.length
+      }, requestId);
+      return 0;
     }
-    return number;
+    return totals.values().next().value || 0;
   }
 
   function sapBoolean(value) {
@@ -979,38 +1009,41 @@ sap.ui.define([
             contentType: response.headers.get("content-type"),
             finalUrl: response.url
           });
-          if (!response.ok) {
+          if (response.status !== 200) {
             throw new Error("ProcessingDelaysSet respondió con HTTP " + response.status + ".");
           }
-          var payload;
+          var payload = {};
           try {
-            payload = body ? JSON.parse(body) : {};
+            if (body.trim()) { payload = JSON.parse(body); }
           } catch (parseError) {
-            throw new Error("ProcessingDelaysSet devolvió una respuesta que no es JSON.");
+            // Error anterior: una respuesta HTTP 200 sin JSON utilizable se toma como resumen vacío.
+            // throw new Error("ProcessingDelaysSet devolvió una respuesta que no es JSON.");
+            Diagnostics.warn("DELAYS", "SAP devolvió HTTP 200 sin un resumen JSON; se usarán totales de 0", {}, requestId);
           }
           var rows = odataResults(payload);
-          if (!rows.length) {
-            return {
-              period: period,
-              totalDelays: 0,
-              totalAbsences: 0,
-              lastUpdate: "",
-              lastHourUpdate: ""
-            };
-          }
           var matches = rows.filter(function (row) {
-            return samePersonalNumber(row.PersonalNumber, normalizedNumber) &&
+            return row && samePersonalNumber(row.PersonalNumber, normalizedNumber) &&
               String(row.Period || "").trim() === period;
           });
-          if (matches.length !== 1) {
-            throw new Error("ProcessingDelaysSet no devolvió un registro único para el empleado y mes consultados.");
+
+          // Validación anterior. Una consulta HTTP 200 puede no incluir un resumen único.
+          // if (matches.length !== 1) {
+          //   throw new Error("ProcessingDelaysSet no devolvió un registro único para el empleado y mes consultados.");
+          // }
+          if (rows.length && !matches.length) {
+            Diagnostics.warn("DELAYS", "SAP no devolvió un resumen de retardos para el empleado y mes consultados", {
+              period: period,
+              returnedRows: rows.length
+            }, requestId);
           }
+
+          var summary = matches.length === 1 ? matches[0] : {};
           return {
             period: period,
-            totalDelays: nonNegativeInteger(matches[0].TotalDelays, "TotalDelays"),
-            totalAbsences: nonNegativeInteger(matches[0].TotalAbsences, "TotalAbsences"),
-            lastUpdate: String(matches[0].LastUpdate || "").trim(),
-            lastHourUpdate: String(matches[0].LastHourUpdate || "").trim()
+            totalDelays: monthlyTotal(matches, "TotalDelays", requestId),
+            totalAbsences: monthlyTotal(matches, "TotalAbsences", requestId),
+            lastUpdate: String(summary.LastUpdate || "").trim(),
+            lastHourUpdate: String(summary.LastHourUpdate || "").trim()
           };
         });
       }).catch(function (error) {

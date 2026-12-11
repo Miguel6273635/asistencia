@@ -121,10 +121,10 @@ sap.ui.define([], function () {
     var hours;
     var minutes;
     var durationMinutes = null;
-
-    if (!scheduleValue) {
-      return { valid: false, reason: "SAP no devolvió TimeFoodSchedule para este empleado." };
-    }
+    // Cambios Mike
+    // if (!scheduleValue) {
+    //   return { valid: false, reason: "SAP no devolvió TimeFoodSchedule para este empleado." };
+    // }
     if (!range) {
       return { valid: false, reason: "TimeFoodSchedule no tiene el formato HH:MM:SS - HH:MM:SS." };
     }
